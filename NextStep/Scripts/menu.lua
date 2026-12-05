@@ -305,7 +305,7 @@ return function(ctx)
             end)
             add(function() newText("rname" .. i, ROW_X + 50, y + 4, 560, 28, 0, 1, C.text) end)
             add(function() newText("robj" .. i, ROW_X + 50, y + 28, 640, 30, 0, 0.82, C.soft) end)
-            add(function() newText("rnote" .. i, ROW_X + 560, y + 5, 280, 30, 2, 0.8, C.dim) end)
+            add(function() newText("rnote" .. i, ROW_X + 500, y + 5, 340, 30, 2, 0.8, C.dim) end)
             add(function() newText("rcost" .. i, ROW_X + 700, y + 27, 140, 30, 2, 0.85, C.gold) end)
         end
         add(function() newText("more", 252, ROW_Y0 + ROWS * ROW_H - 2, 840, 22, 2, 0.75, C.dim) end)
@@ -315,13 +315,13 @@ return function(ctx)
         add(function() newText("dtitle", DX, 128, DW / 1.3, 80, 0, 1.3, C.text, true) end)
         add(function() newText("dregion", DX, 232, DW, 24, 0, 0.85, C.dim) end)
         add(function() newImage("ln_d1", DX, 264, DW, 1, C.line) end)
-        add(function() newText("dlab1", DX, 280, DW, 22, 0, 0.75, C.dim) end)
+        add(function() newText("dlab1", DX, 280, DW, 30, 0, 0.75, C.dim) end)
         add(function() newText("dstep", DX, 304, DW, 100, 0, 1, C.text, true) end)
         add(function() newText("dchips", DX, 412, DW, 26, 0, 0.85, C.gold) end)
         add(function() newText("ddesc", DX, 400, DW / 0.8, 120, 0, 0.8, C.dim, true) end)
-        add(function() newText("dlab2", DX, 456, DW, 22, 0, 0.75, C.dim) end)
+        add(function() newText("dlab2", DX, 456, DW, 30, 0, 0.75, C.dim) end)
         add(function() newText("dtip", DX, 480, DW / 0.92, 220, 0, 0.92, C.soft, true) end)
-        add(function() newText("dlab3", DX, 600, DW, 22, 0, 0.75, C.gold) end)
+        add(function() newText("dlab3", DX, 600, DW, 30, 0, 0.75, C.gold) end)
         add(function() newText("dspoil", DX, 480, DW / 0.82, 300, 0, 0.82, C.soft, true) end)
         add(function() newText("dfoot", DX, 740, DW, 24, 0, 0.8, C.dim) end)
         -- footer
@@ -562,7 +562,13 @@ return function(ctx)
             row.nameColor, row.objColor, row.costColor, row.noteColor = C.dim, C.faint, C.faint, C.faint
             row.dia = C.faint
             local why = (lordName or "Lord") .. " defeated"
-            row.note = trunc(why .. ((note and note ~= "") and ("  ·  " .. note) or ""), 34)
+            -- drop the "<Lord> court" part of the note: "<Lord> defeated" already names the court
+            local keep, court = {}, (lordName or "") .. " court"
+            for part in ((note or "") .. " · "):gmatch("(.-)%s*·%s*") do
+                if part ~= "" and part ~= court then keep[#keep + 1] = part end
+            end
+            local rest = table.concat(keep, " · ")
+            row.note = trunc(why .. ((rest ~= "") and ("  ·  " .. rest) or ""), 34)
         end
         return row
     end
@@ -959,7 +965,7 @@ return function(ctx)
             local y = y0 + (i - 1) * ROW_H
             move("rsel" .. i, 236, y); move("redge" .. i, 236, y); move("rdia" .. i, 258, y + 13)
             move("rname" .. i, 286, y + 4); move("robj" .. i, 286, y + 29)
-            move("rnote" .. i, 796, y + 6); move("rcost" .. i, 936, y + 28)
+            move("rnote" .. i, 736, y + 6); move("rcost" .. i, 936, y + 28)
             if r then
                 local isSel = (top + i - 1 == sel)
                 setColor("rsel" .. i, isSel and C.selbg or C.clear)
