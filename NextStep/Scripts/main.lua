@@ -2,11 +2,13 @@
 -- Writes the quest journal, clock and player level to
 --   %LOCALAPPDATA%\Dawnwalker\Saved\QuestDump\latest.json (+ latest.csv, + history\*.json)
 --
--- READ-ONLY. This mod only reads properties and calls getter functions from the fixed
--- whitelist below. It never sets a property and never calls anything that changes quests,
--- time, the player or saves (e.g. TimeSystemImpl:SetTime/AddTimeSegments are never touched).
+-- Reads only. It reads properties and calls getter functions from the fixed whitelist below and
+-- never calls anything that changes quests, time, the player or saves (e.g.
+-- TimeSystemImpl:SetTime/AddTimeSegments are never touched). What it does change: its own menu
+-- widgets on the HUD, a few labels in the journal, and (setting PauseWhileOpen) the game's pause
+-- while the F6 menu is open.
 
-local VERSION = "1.0.0"
+local VERSION = "2.0.0-dev"
 local TAG = "[NextStep] "
 local function log(s) print(TAG .. tostring(s) .. "\n") end
 
@@ -28,12 +30,14 @@ do
 end
 local INI_PATH = MOD_DIR .. "\\config.ini"
 
-local OPT_ORDER = { "NextLine", "JournalExtras", "Toast", "ToastSeconds", "SkipDefeatedLords",
+local OPT_ORDER = { "PauseWhileOpen", "SpoilerPointers", "ShowUnfound", "JournalExtras", "SkipDefeatedLords",
                     "IncludeSmallActivities", "MissableWarnings", "AutoDumpOnLoad", "RefreshSeconds",
                     "KeepHistory", "WriteCsv" }
-local OPT_DEFAULTS = { NextLine = 1, JournalExtras = 1, Toast = 1, ToastSeconds = 8, SkipDefeatedLords = 1,
+-- SpoilerPointers: 0 off, 1 hidden until the spoiler button is pressed, 2 always shown
+-- ShowUnfound: quests not in the journal yet on the Quests page: 0 off, 1 up to your progress, 2 all
+local OPT_DEFAULTS = { PauseWhileOpen = 1, SpoilerPointers = 1, ShowUnfound = 1, JournalExtras = 1, SkipDefeatedLords = 1,
                        IncludeSmallActivities = 1, MissableWarnings = 1, AutoDumpOnLoad = 1,
-                       RefreshSeconds = 30, KeepHistory = 50, WriteCsv = 1 }
+                       RefreshSeconds = 0, KeepHistory = 50, WriteCsv = 1 }
 local opt = {}
 
 local function loadOpts()
@@ -49,16 +53,33 @@ local function loadOpts()
         end
         return
     end
-    local section
+    local section, seen, endsWithNewline = nil, {}, true
     for line in f:lines() do
         local s = line:match("^%s*%[(.-)%]")
         if s then section = s
         elseif section == "NextStep" or section == "QuestDump" then   -- old name still read
             local k, v = line:match("^%s*([%w_]+)%s*=%s*([%-%d%.]+)")
-            if k and OPT_DEFAULTS[k] ~= nil then opt[k] = tonumber(v) end
+            if k and OPT_DEFAULTS[k] ~= nil then opt[k] = tonumber(v); seen[k] = true end
         end
     end
+    f:seek("end", -1)
+    local last = f:read(1)
+    if last and last ~= "\n" then endsWithNewline = false end
     f:close()
+    -- Upgrade from 1.x: Mod Settings Menu refuses the whole page if one of its keys is missing,
+    -- so append any new keys with their defaults. Existing lines and values are left untouched.
+    local missing = {}
+    for _, k in ipairs(OPT_ORDER) do if not seen[k] then missing[#missing + 1] = k end end
+    if #missing > 0 then
+        local w = io.open(INI_PATH, "a")
+        if w then
+            if not endsWithNewline then w:write("\n") end
+            if section ~= "NextStep" and section ~= "QuestDump" then w:write("[NextStep]\n") end
+            for _, k in ipairs(missing) do w:write(k .. " = " .. tostring(OPT_DEFAULTS[k]) .. "\n") end
+            w:close()
+            log("config.ini: added missing settings " .. table.concat(missing, ", "))
+        end
+    end
 end
 loadOpts()
 local function on(k) return (tonumber(opt[k]) or 0) ~= 0 end
@@ -375,7 +396,8 @@ end
 ---------------------------------------------------------------- route table (route.lua)
 -- Suggested play order, missable warnings and tips, keyed by in-game quest name.
 -- Built from public guides (credits in route\SOURCES.md). Optional: the mod works without it.
-local ROUTE, ROUTE_BY_ID, ROUTE_BY_TAIL = {}, {}, {}
+-- Matched by quest asset path first (same in every game language), then name, id and name tail.
+local ROUTE, ROUTE_BY_ID, ROUTE_BY_TAIL, ROUTE_BY_ASSET = {}, {}, {}, {}
 do
     local ok, t = pcall(require, "route")
     if ok and type(t) == "table" then
@@ -383,6 +405,7 @@ do
         for name, r in pairs(t) do
             if type(r) == "table" then
                 if r.id and r.id ~= "" then ROUTE_BY_ID[r.id] = r end
+                if r.asset and r.asset ~= "" then ROUTE_BY_ASSET[r.asset] = r end
                 local tail = name:match(":%s*(.+)$")
                 if tail then ROUTE_BY_TAIL[tail:lower()] = r end
             end
@@ -390,9 +413,10 @@ do
     end
 end
 
-local function routeFor(name, id)
-    if not name then return nil end
-    local r = ROUTE[name] or (id and ROUTE_BY_ID[id])
+local function routeFor(name, id, asset)
+    local r = asset and ROUTE_BY_ASSET[asset]
+    if not r and not name then return nil end
+    r = r or ROUTE[name] or (id and ROUTE_BY_ID[id])
     if not r then
         local tail = name:match(":%s*(.+)$")
         if tail then r = ROUTE_BY_TAIL[tail:lower()] end
@@ -421,12 +445,22 @@ local function readQuest(q, key, timeSys)
     if state == 1 then
         rec.current_objectives, rec.completed_objectives = readObjectives(q, timeSys)
     end
-    local r = routeFor(rec.name, rec.id)
+    local r = routeFor(rec.name, rec.id, rec.asset)
     if r then
-        rec.route = obj({ "order", "phase", "region", "level", "missable", "warning", "tip" }, {
+        -- pointer and spoiler: a step-specific pair when the route has one for a current step, else the quest's own
+        local hint, spoiler = r.hint, r.spoiler
+        if type(r.steps) == "table" then
+            for _, o in ipairs(rec.current_objectives or {}) do
+                local s = o.text and r.steps[o.text]
+                if s then hint, spoiler = s.hint or hint, s.spoiler or spoiler; break end
+            end
+        end
+        rec.route = obj({ "order", "phase", "region", "level", "missable", "warning", "tip", "hint", "spoiler" }, {
             order = r.order, phase = r.phase, region = r.region ~= "" and r.region or nil,
             level = r.level ~= "" and r.level or nil, missable = r.missable == true,
             warning = r.warning ~= "" and r.warning or nil, tip = r.tip ~= "" and r.tip or nil,
+            hint = (hint and hint ~= "") and hint or nil,
+            spoiler = (spoiler and spoiler ~= "") and spoiler or nil,
         })
         table.insert(rec.__order, "route")
     end
@@ -728,19 +762,20 @@ end
 
 local lastBody = nil
 local lastDumpTime, lastDumpReason = nil, nil
-local updateNextLine   -- defined further down (HUD "Next" line); called after every dump
-local function dump(reason, periodic)
+-- prebuilt: data already read by the caller (the F6 menu); onlyIfChanged: skip when nothing changed
+local function dump(reason, periodic, prebuilt, onlyIfChanged)
     local t0 = os.clock()
-    local data, err = build()
+    local data, err = prebuilt, nil
+    if not data then data, err = build() end
     if not data then
         if not periodic then log("nothing written: " .. tostring(err)) end
         return false
     end
-    if updateNextLine then pcall(updateNextLine, data) end
     local out = {}
     encode(data, "", out)
     local json = table.concat(out) .. "\n"
     local body = json:gsub('"generated": "[^"]*"', "", 1)
+    if onlyIfChanged and body == lastBody then return true end
     if periodic then
         -- background refresh: only rewrite latest.* when something changed, no history, no log line
         if body == lastBody then return true end
@@ -808,6 +843,27 @@ if cfg.UiDiscovery and Key.F7 then
         log("UI discovery armed on F7")
     else
         log("UI discovery not loaded: " .. tostring(uiDiscover))
+    end
+end
+
+-- Developer: quest catalog on F7 (only when QuestCatalog = true in config.lua)
+if cfg.QuestCatalog and Key.F7 and not cfg.UiDiscovery then
+    -- The script file is re-read on every press, so it can be updated without restarting the game.
+    local catalogPath = package.searchpath and package.searchpath("discovery_quests", package.path)
+    if catalogPath then
+        RegisterKeyBind(Key.F7, function()
+            ExecuteInGameThread(function()
+                local okL, catalog = pcall(dofile, catalogPath)
+                if not okL or type(catalog) ~= "function" then
+                    log("quest catalog not loaded: " .. tostring(catalog)); return
+                end
+                local ok, err = pcall(catalog)
+                if not ok then log("quest catalog failed: " .. tostring(err)) end
+            end)
+        end)
+        log("quest catalog armed on F7: " .. catalogPath)
+    else
+        log("quest catalog: discovery_quests.lua not found on package.path")
     end
 end
 
@@ -952,7 +1008,7 @@ if cfg.LaunchOverlay and type(cfg.OverlayPath) == "string" then
 end
 
 -- Background refresh: every RefreshSeconds (setting, min 10, 0 = off) rewrite latest.* if
--- changed and refresh the tracker line. The interval is re-read each round, so changing it in
+-- changed. The interval is re-read each round, so changing it in
 -- Mod Settings applies without a restart. Functions are created once.
 local function refreshBody()
     if busy then return end
@@ -971,31 +1027,6 @@ local function refreshTick()
     end
 end
 laterSec(math.max(10, num("RefreshSeconds")), refreshTick)
-
--- Tracked-quest watcher: when you track a different quest, refresh right away (so the tracker's
--- "Next" line never repeats the quest you just started tracking). Cheap: one getter every 3 s;
--- the full refresh only runs when the tracked quest actually changed. Functions created once.
-local lastTracked = nil
-local function watchBody()
-    if busy or not on("NextLine") then return end
-    local qs = instanceOf("QuestSystemImpl")
-    local j = qs and get(qs, "Journal")
-    if not live(j) then return end
-    local tq = call(j, "GetTrackedQuest")
-    local name = live(tq) and str(get(tq, "Title")) or ""
-    if lastTracked ~= nil and name ~= lastTracked then
-        -- Don't touch the tracker in the same moment the game is updating it (quest item picked
-        -- up, objective changed, autosave...): the 2026-11-29 crash happened exactly then.
-        -- Wait a few seconds, then refresh.
-        laterSec(4, refreshBody)
-    end
-    lastTracked = name
-end
-local function watchTick()
-    watchBody()
-    laterSec(3, watchTick)
-end
-laterSec(3, watchTick)
 
 ---------------------------------------------------------------- on-screen text (UI only)
 -- Everything below only changes text that the game draws (labels in the journal, the toast /
@@ -1051,246 +1082,6 @@ local function lordDefeated(data, q)
     return false
 end
 
--- summary used by the banner/toast
-local function glance()
-    local data = build()
-    if not data then return nil end
-    local c = data.clock or {}
-    local left = c.segments_left_in_phase or 0
-    local ph = phaseWord(c)
-    local tracked = data.tracked and data.tracked.quest
-    -- Candidates: current steps of active quests that can be done in this phase and aren't timers.
-    -- Ranking: tracked quest first, then the suggested route order (route.lua), then steps that
-    -- can only be done in this phase, then time cost.
-    local now, waiting, warn = {}, {}, nil
-    for _, q in ipairs(data.quests or {}) do
-        if q.status == "active" and allowedForNext(q) then
-            local order = (q.route and q.route.order) or 9999
-            if on("MissableWarnings") and q.route and q.route.missable and q.route.warning
-                and (not warn or order < warn.order) then
-                warn = { order = order, text = q.name .. ": " .. q.route.warning }
-            end
-            for _, o in ipairs(q.current_objectives or {}) do
-                local cost = (type(o.segment_cost) == "number") and o.segment_cost or 0
-                if o.waiting then
-                    waiting[#waiting + 1] = o.text
-                elseif lordDefeated(data, q) and cost > 0 then
-                    -- skip: costs time for a lord who is already dead
-                elseif not o.optional and (o.day_phase == "any" or o.day_phase == ph) then
-                    local ord = lordDefeated(data, q) and (order + 100000) or order
-                    now[#now + 1] = { t = o.text, q = q.name, cost = cost, order = ord,
-                                      locked = o.day_phase == ph, tracked = (q.name == tracked) }
-                end
-            end
-        end
-    end
-    table.sort(now, function(a, b)
-        if a.tracked ~= b.tracked then return a.tracked end
-        if a.order ~= b.order then return a.order < b.order end
-        if a.locked ~= b.locked then return a.locked end
-        return a.cost > b.cost
-    end)
-    local parts = {}
-    for i = 1, math.min(3, #now) do
-        local e = now[i]
-        parts[#parts + 1] = e.t .. (e.cost > 0 and (" (" .. e.cost .. ")") or "") .. (e.locked and (" (" .. ph .. ")") or "")
-    end
-    local header = string.format("Day %s  ·  %s  ·  %d segments left this %s  ·  %s days to the coronation",
-        tostring(c.day), c.segment or ph, left, ph, tostring(c.days_until_coronation or "?"))
-    local body = (#parts > 0) and ("Next: " .. table.concat(parts, "  ·  ")) or "Nothing you can do in this phase"
-    if #waiting > 0 then body = body .. "   |   Waiting: " .. waiting[1] .. (#waiting > 1 and (" +" .. (#waiting - 1)) or "") end
-    if warn then body = body .. "\n! " .. warn.text end
-    return header, body
-end
-
----------------------------------------------------------------- HUD "Next" line
--- Adds one text line to the game's quest tracker (top right): the recommended next step that is
--- NOT the tracked quest. No function hooks: the line is created once, styled like the tracker's
--- own objective text, and its text is refreshed after each dump (load, F8, background tick).
-local nl = { tb = nil, hud = nil, said = {} }
-local function nlStep(s) if not nl.said[s] then nl.said[s] = true; log("next line: " .. s) end end
-
-local function recommendedNext(data)
-    local c = data.clock or {}
-    local ph = phaseWord(c)
-    local tracked = data.tracked and data.tracked.quest
-    local mainq = data.tracked and data.tracked.main_quest
-    local best
-    for _, q in ipairs(data.quests or {}) do
-        if q.status == "active" and q.name ~= tracked and q.name ~= mainq and q.category ~= "main_goal"
-            and allowedForNext(q) then
-            local order = (q.route and q.route.order) or 9999
-            for _, o in ipairs(q.current_objectives or {}) do
-                if not o.waiting and not o.optional and (o.day_phase == "any" or o.day_phase == ph) then
-                    local cost = (type(o.segment_cost) == "number") and o.segment_cost or 0
-                    local dead = lordDefeated(data, q)
-                    local locked = (o.day_phase == ph) and 0 or 1
-                    local key = { order + (dead and 100000 or 0), locked, -cost }
-                    if dead and cost > 0 then key = nil end   -- not worth time: lord already defeated
-                    local better = key ~= nil and not best
-                    if key and best then
-                        for i = 1, 3 do
-                            if key[i] ~= best.key[i] then better = key[i] < best.key[i]; break end
-                        end
-                    end
-                    if better then best = { key = key, q = q, o = o, cost = cost } end
-                end
-            end
-        end
-    end
-    if not best then return nil end
-    local s = "Next: " .. best.o.text
-    if best.cost > 0 then s = s .. "  (" .. best.cost .. ")" end
-    return s .. "  ·  " .. best.q.name
-end
-
-local function findTracker()
-    if live(nl.hud) then return nl.hud end
-    -- FindAllOf walks every object; never do it more than once every 2 minutes
-    if nl.nextSearch and os.time() < nl.nextSearch then return nil end
-    nl.nextSearch = os.time() + 120
-    local ok, all = pcall(FindAllOf, "WBP_HUD_QuestInfo_C")
-    if not ok or type(all) ~= "table" then return nil end
-    for _, w in ipairs(all) do
-        local vis = false
-        pcall(function() vis = w:IsVisible() end)
-        if live(w) and vis then nl.hud = w; return w end
-    end
-    return nil
-end
-
-local function ensureLine(hud)
-    if live(nl.tb) and nl.tbHud == hud then
-        local okP, p = pcall(function() return nl.tb:GetParent() end)
-        if okP and live(p) then return nl.tb end
-    end
-    local container = get(hud, "UserQuestContainer")
-    if not live(container) then nlStep("tracker container not found"); return nil end
-    local okP, parent = pcall(function() return container:GetParent() end)
-    if not okP or not live(parent) then nlStep("tracker parent not found"); return nil end
-    nlStep("tracker parent is " .. (pcall(function() return parent:GetClass():GetFName():ToString() end)
-        and parent:GetClass():GetFName():ToString() or "?"))
-    -- Same recipe as the MinimapOwn mod, which creates HUD text safely in this game: the game's
-    -- own text widget class, a style CLASS found by path (reading a label's Style property and
-    -- passing it to SetStyle crashed the game on 2026-11-27), outer = the widget tree.
-    local cls = cdo("/Game/_Dawnwalker/UI/_Unified/BaseWidgets/DWW_Text.DWW_Text_C")
-    if not live(cls) then cls = cdo("/Script/CommonUI.CommonTextBlock") end
-    if not live(cls) then nlStep("text class not found"); return nil end
-    local outer = get(hud, "WidgetTree")
-    if not live(outer) then nlStep("tracker widget tree not found"); return nil end
-    local okC, tb = pcall(StaticConstructObject, cls, outer)
-    if not okC or not live(tb) then nlStep("could not create text widget"); return nil end
-    nlStep("text widget created")
-    local style = cdo("/Game/_Dawnwalker/UI/_Unified/HUD/Styles/DWS_Text_HUD_Objective.DWS_Text_HUD_Objective_C")
-    if not live(style) then style = cdo("/Game/_Dawnwalker/UI/_Unified/HUD/Styles/DWS_Text_BaseHUD.DWS_Text_BaseHUD_C") end
-    nlStep("style " .. (live(style) and (fullname(style) or "?") or "not found"))
-    if live(style) then pcall(function() tb:SetStyle(style) end) end
-    nlStep("style set")
-    pcall(function() tb:SetJustification(2) end)             -- right-aligned, like the tracker
-    nlStep("adding to tracker")
-    local okA, slot = pcall(function() return parent:AddChild(tb) end)
-    if not okA or not live(slot) then nlStep("could not add the line to the tracker"); return nil end
-    pcall(function() slot:SetHorizontalAlignment(3) end)       -- HAlign_Right
-    nlStep("line added to the tracker")
-    nl.tb, nl.tbHud, nl.last = tb, hud, nil
-    return tb
-end
-
-updateNextLine = function(data)
-    if not on("NextLine") then
-        -- switched off (e.g. in Mod Settings): blank the line instead of removing the widget
-        if live(nl.tb) and nl.last ~= "" then setLabel(nl.tb, ""); nl.last = "" end
-        return
-    end
-    local hud = findTracker()
-    if not hud then return end
-    local text = recommendedNext(data) or ""
-    local tb = ensureLine(hud)
-    if not tb then return end
-    if text ~= nl.last then
-        setLabel(tb, text)
-        nl.last = text
-    end
-end
-
--- (a) toast: the game's small text toast (ToastWidgetBase:Show(FToastMessage))
-local function findToast()
-    local ok, all = pcall(FindAllOf, "WBP_ToastWidgetBase_C")
-    if not ok or type(all) ~= "table" then return nil end
-    local pick
-    for _, w in ipairs(all) do
-        if live(w) then
-            local vis = false
-            pcall(function() vis = w:IsVisible() end)
-            if vis then return w end
-            pick = pick or w
-        end
-    end
-    return pick
-end
-
-local function showToast()
-    if not on("Toast") then return end
-    local header, body = glance()
-    if not header then log("toast: no data (load a save first)"); return end
-    local tw = findToast()
-    if not tw then log("toast: widget not found"); return end
-    local txt = toText(header .. "\n" .. body)
-    -- Toast length comes from the game's toast settings (3 s by default). Lengthen it just for
-    -- our toast and put the original value back once it has closed. UI setting only.
-    local secs = num("ToastSeconds")
-    local ts = cdo("/Script/RebelToast.Default__RebelToastSettings")
-    if ts and SCHED.toastOrig == nil then SCHED.toastOrig = get(ts, "ToastDuration") end  -- game's own value, once
-    local orig = SCHED.toastOrig
-    if ts and type(orig) == "number" and secs > 0 then
-        pcall(function() ts.ToastDuration = secs end)
-        laterSec(secs + 1, function() if live(ts) then pcall(function() ts.ToastDuration = orig end) end end)
-    end
-    local okShow, err = pcall(function()
-        tw:Show({ Tag = { TagName = FName("None") }, Type = 0, Message = txt })
-    end)
-    log("toast: Show() " .. (okShow and "called" or ("failed: " .. tostring(err))))
-    -- make sure our text is what's displayed, whatever Show did with it
-    local function reapply() if live(tw) then setLabel(tw.Label, header .. "\n" .. body) end end
-    for _, ticks in ipairs({ 1, 6, 20 }) do later(ticks, reapply) end
-end
-
--- (b) banner: reuse the big region banner. We re-push the game's own region notification and
--- replace its two labels while it is on screen.
-local BANNER_CLASS = "/Game/_Dawnwalker/UI/_Unified/HUD/Notifications/WBP_NotificationPanel_QuestUpdate.WBP_NotificationPanel_QuestUpdate_C"
-local pendingBanner = nil
-local bannerHooked = false
-
-local function applyBanner(w)
-    if not pendingBanner or not live(w) then return end
-    setLabel(w.HeaderLabel, pendingBanner[1])
-    setLabel(w.NameLabel, pendingBanner[2])
-end
-
-local function hookBanner()
-    if bannerHooked then return true end
-    local ok = pcall(RegisterHook, BANNER_CLASS .. ":ShowRegionNotification", function(ctx)
-        if not pendingBanner then return end
-        local w; pcall(function() w = ctx:get() end)
-        for _, ticks in ipairs({ 1, 4, 12, 36 }) do later(ticks, function() applyBanner(w) end) end
-        laterSec(2, function() pendingBanner = nil end)
-    end)
-    bannerHooked = ok
-    return ok
-end
-
-local function showBanner()
-    local header, body = glance()
-    if not header then log("banner: no data (load a save first)"); return end
-    if not hookBanner() then log("banner: could not hook the banner widget yet"); return end
-    local ns = instanceOf("NotificationSubsystem")
-    local info = instanceOf("RegionEnteredNotificationInfo")
-    if not ns or not info then log("banner: notification system or region info not found"); return end
-    pendingBanner = { header, body }
-    local ok, err = pcall(function() ns:PushNotification(info) end)
-    log("banner: PushNotification " .. (ok and "called" or ("failed: " .. tostring(err))))
-end
-
 -- (c) journal additions: hooks on the journal widgets' own update functions
 local JOURNAL = "/Game/_Dawnwalker/UI/_Unified/GameHub/Journal/"
 local journalHooks = {
@@ -1330,7 +1121,7 @@ local function onQuestEntry(w)
     local asset = get(q, "QuestAssetPtr")
     local path = live(asset) and objpath(asset) or nil
     local court = courtOf(q, path)
-    local r = (get(q, "State") == 1) and routeFor(trim(str(get(q, "Title"))), str(get(q, "InstanceId"))) or nil
+    local r = (get(q, "State") == 1) and routeFor(trim(str(get(q, "Title"))), str(get(q, "InstanceId")), path) or nil
     local add = ""
     if court then
         local data = journalData()
@@ -1463,7 +1254,7 @@ local function onSettingsApplied()
     loadOpts()
     startJournalHooks()
     log("settings applied from Mod Settings Menu")
-    later(1, refreshBody)    -- refresh the tracker line / dump with the new options (game thread)
+    later(1, refreshBody)    -- rewrite the dump with the new options (game thread)
 end
 do
     local okA, API = pcall(require, "dmm_api")
@@ -1473,31 +1264,59 @@ do
     end
 end
 
--- The big region banner (showBanner) was tried and rejected as too large; only the toast is bound.
+---------------------------------------------------------------- the F6 menu (menu.lua)
+-- The planner menu replaces the old HUD "Next" line and the F6 summary toast (both removed in 2.0).
 -- Never bind F5/F9: the game uses them for quicksave/quickload.
 local RESERVED = { F5 = true, F9 = true }
-local TOAST_KEY = cfg.ToastHotkey or "F6"
-if RESERVED[TOAST_KEY] then
-    log("ToastHotkey " .. TOAST_KEY .. " is a game key (quicksave/quickload); using F6 instead")
-    TOAST_KEY = "F6"
+local ROUTE_COUNT = 0
+for _, r in pairs(ROUTE) do if type(r) == "table" then ROUTE_COUNT = ROUTE_COUNT + 1 end end
+local menu = nil
+do
+    local okM, makeMenu = pcall(require, "menu")
+    if okM and type(makeMenu) == "function" then
+        local okC, m = pcall(makeMenu, {
+            log = log, live = live, get = get, cdo = cdo, toText = toText, later = later, build = build,
+            -- the menu passes the data it just read; latest.* (and a history copy) only when changed
+            dumpFromMenu = function(data)
+                if busy then return end
+                busy = true
+                local ok, err = pcall(dump, "menu (F6)", false, data, true)
+                if not ok then log("dump failed: " .. tostring(err)) end
+                busy = false
+            end,
+            on = on, num = num, phaseWord = phaseWord, allowedForNext = allowedForNext,
+            lordDefeated = lordDefeated, route = ROUTE, routeCount = ROUTE_COUNT,
+        })
+        if okC then menu = m else log("menu could not start: " .. tostring(m)) end
+    else
+        log("menu.lua not loaded: " .. tostring(makeMenu))
+    end
 end
-if Key[TOAST_KEY] then
-    RegisterKeyBind(Key[TOAST_KEY], function() ExecuteInGameThread(function()
-        local ok, err = pcall(showToast); if not ok then log("toast failed: " .. tostring(err)) end
-    end) end)
+local function toggleMenu()
+    if not menu then return end
+    local ok, err = pcall(menu.toggle)
+    if not ok then log("menu failed: " .. tostring(err)) end
 end
 
--- Controller button for the toast. UE4SS key binds are keyboard-only, so we read the button
--- state from the player controller (IsInputKeyDown, a read-only query) every few frames with a
--- loop registered ONCE (LoopInGameThreadAfterFrames, as MinimapOwn does), and react on press.
--- Default "Gamepad_Special_Left" = DualSense Create/Share, Xbox View.
-local PAD_BUTTON = cfg.ToastGamepadButton
-if PAD_BUTTON == nil then PAD_BUTTON = "Gamepad_Special_Left" end
+local MENU_KEY = cfg.MenuHotkey or cfg.ToastHotkey or "F6"
+if RESERVED[MENU_KEY] then
+    log("MenuHotkey " .. MENU_KEY .. " is a game key (quicksave/quickload); using F6 instead")
+    MENU_KEY = "F6"
+end
+if Key[MENU_KEY] then
+    RegisterKeyBind(Key[MENU_KEY], function() ExecuteInGameThread(toggleMenu) end)
+else
+    log("unknown MenuHotkey '" .. tostring(MENU_KEY) .. "' in config.lua, menu key disabled")
+end
+
+-- Optional controller button that opens/closes the menu. UE4SS key binds are keyboard-only, so the
+-- button state is read from the player controller (IsInputKeyDown, a read-only query) every few
+-- frames by a loop registered ONCE. Off by default ("" in config.lua).
+local PAD_BUTTON = cfg.MenuGamepadButton or ""
 if PAD_BUTTON ~= "" and type(LoopInGameThreadAfterFrames) == "function" then
     local padKey = nil
-    local padWasDown, padPC, padWait, padSaid = false, nil, 0, false
+    local padWasDown, padPC, padWait = false, nil, 0
     local function padCheck()
-        if not on("Toast") then return end
         if not live(padPC) then
             padPC = nil
             if padWait > 0 then padWait = padWait - 1; return end
@@ -1508,16 +1327,12 @@ if PAD_BUTTON ~= "" and type(LoopInGameThreadAfterFrames) == "function" then
         if not padKey then padKey = { KeyName = FName(PAD_BUTTON) } end
         local ok, down = pcall(function() return padPC:IsInputKeyDown(padKey) end)
         down = ok and down == true
-        if down and not padWasDown then
-            if not padSaid then padSaid = true; log("controller button " .. PAD_BUTTON .. " pressed -> toast") end
-            local okT, err = pcall(showToast)
-            if not okT then log("toast failed: " .. tostring(err)) end
-        end
+        if down and not padWasDown then toggleMenu() end
         padWasDown = down
     end
     local okL, errL = pcall(LoopInGameThreadAfterFrames, 6, function() pcall(padCheck) end)
-    log(okL and ("controller toast button: " .. PAD_BUTTON) or ("controller button loop failed: " .. tostring(errL)))
+    log(okL and ("controller menu button: " .. PAD_BUTTON) or ("controller button loop failed: " .. tostring(errL)))
 end
 
-log(string.format("v%s loaded. %s = dump, console 'questdump' = dump, auto on load = %s",
-    VERSION, HOTKEY, tostring(on("AutoDumpOnLoad"))))
+log(string.format("v%s loaded. %s = menu, %s = dump, auto dump on load = %s",
+    VERSION, MENU_KEY, HOTKEY, tostring(on("AutoDumpOnLoad"))))
