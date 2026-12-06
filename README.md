@@ -1,33 +1,34 @@
-# Next Step: Recommended Next Step and Quest Planner
+# Next Step: Quest Planner
 
 A UE4SS Lua mod for **The Blood of Dawnwalker**, by **RaPoZaUm**.
 
 The Blood of Dawnwalker gives you a fixed number of days, and every quest step costs time.
-Next Step helps you decide what to do next. It works through the game's own interface and
-never changes your game.
+Next Step helps you decide what to do next. It adds a planner menu built from the game's own UI
+pieces, and it never changes your game.
 
-- **Recommended Next line:** an extra line under the quest tracker (top right), e.g.
-  *Next: Help the sanzhani · Letters to Lunka*. It shows the best next step that isn't the quest
-  you're tracking. It follows a suggested play order built from public route guides, skips steps
-  you can't do in the current day/night phase, and skips activities of lords you've already
-  defeated.
-- **Summary pop-up (F6):**
-  - day, time segment, segments left in this phase, days until the coronation
-  - the top recommended steps with their time cost
-  - steps that are waiting on a timer
-  - a warning when an active quest is missable
+- **Planner menu (F6):** the game pauses while it is open. It has four pages.
+  - **Today:** your recommended next steps in suggested route order, with each step's time cost and
+    how many of them fit in what is left of the day or night.
+  - **Quests:** your active quests grouped by region. Quests you have not found yet are listed
+    dimmed under their region, with where to find them. A count per region shows how many are still
+    out there. Left / Right filters by Main, Side, Activities and Court.
+  - **Time-sensitive:** missable steps, timers, "wait a day" steps and day or night locks.
+  - **Court:** Brencis's court, with each lord shown as Alive or Defeated and their activities.
+  - **Details pane:** the current step, the game's own description, time cost, day or night,
+    a spoiler-free **pointer**, and a **spoiler** with the exact steps, hidden until you press the
+    spoiler button.
 - **Journal extras:**
   - the coronation counter also shows the remaining time in segments
   - court quests get their lord's tag, e.g. [Bakir] or [Ambrus, defeated]
   - missable quests are marked (missable)
   - "wait a day" steps are marked (waiting)
-- **Quest dump file (F8, and automatically after loading a save):** your whole journal as
-  `latest.json` and `latest.csv`. It holds the day, time, level, infamy, court status, every quest
-  with status and category, and the current objectives with time cost and day/night requirement.
-  Hand it to an AI assistant or a spreadsheet to plan your playthrough.
+- **Quest dump file:** your whole journal as `latest.json` and `latest.csv` (day, time, level,
+  infamy, court status, every quest and its current steps with time cost). Written when you open the
+  planner, after a save loads, and on F8. Hand it to an AI assistant or a spreadsheet if you like.
 
-> **Download:** grab `NextStep-1.0.0.zip` from the [Releases](https://github.com/RaPoZaUm/NextStep/releases) page.
+> **Download:** grab the latest zip from the [Releases](https://github.com/RaPoZaUm/NextStep/releases) page.
 > The `NextStep/` folder in this repo is the mod itself; it goes in `Dawnwalker\Binaries\Win64\ue4ss\Mods\`.
+> **Branch `2.0-dev`** is where new work lands before a release; `main` matches the latest release.
 
 ## Requirements
 
@@ -45,45 +46,51 @@ never changes your game.
 
 Then start the game and load a save.
 
-## Use
+**Updating from 1.x:** the Recommended Next tracker line and the pop-up are gone; the F6 planner
+replaces both. Your settings are kept, and new settings are added with their defaults.
 
-| What | How |
-|---|---|
-| Summary pop-up | **F6** |
-| Write the dump file now | **F8** (also automatic after loading a save) |
-| Recommended Next line | always on, under the quest tracker |
-| Journal extras | open the journal |
+## Controls
 
-Output files are in `%LOCALAPPDATA%\Dawnwalker\Saved\QuestDump\`:
-- `latest.json`
-- `latest.csv`
-- `history\`, with a timestamped copy per dump
+| What | Keyboard | Xbox | PlayStation |
+|---|---|---|---|
+| Open / close the planner | **F6** (Backspace also closes) | B closes | Circle closes |
+| Change page | Q / E | LB / RB | L1 / R1 |
+| Choose a row | Up / Down | D-pad | D-pad |
+| Filter (Quests page) | Left / Right | D-pad Left / Right | D-pad Left / Right |
+| Show the spoiler | R | Y | Triangle |
+| Write the dump file now | F8 | | |
+
+The planner shows the button names of the device you are using. A controller button to open it can
+be set in `Scripts\config.lua` (`MenuGamepadButton`, off by default).
+
+Output files are in `%LOCALAPPDATA%\Dawnwalker\Saved\QuestDump\`: `latest.json`, `latest.csv`, and
+`history\` with a timestamped copy per dump.
 
 ## Settings
 
 **In game:** Mod Settings → **Next Step**. Changes apply when you press Apply, with no restart.
 
 - **On Screen:**
-  - Recommended Next line
-  - Journal extras
-  - Summary pop-up and how long it stays (3–20 s)
+  - Pause While the Menu Is Open
+  - Spoiler Pointers: Off / Press to Reveal / Always Show
+  - Show Unfound Quests: Off / Up to My Progress / All. *Up to My Progress* only lists quests up to
+    the furthest part of the suggested route you have reached, so later quests and endings are not
+    spoiled by name.
+  - Journal Extras
 - **Recommendations:**
-  - skip defeated lords' activities
-  - include small activities (shrines, banners, treasure maps)
-  - missable warnings
+  - Skip Defeated Lords' Activities
+  - Include Small Activities (shrines, banners, treasure maps, circles, wisps)
+  - Missable Warnings
 - **Quest Dump File:**
-  - dump after loading a save
-  - background refresh (0–120 s)
-  - history copies to keep
-  - also write CSV
+  - Dump After Loading a Save
+  - Background Refresh (0 = off, the default; up to 120 s)
+  - History Copies to Keep
+  - Also Write CSV
 
 **Without the menu:** edit `Mods\NextStep\config.ini`. It's created on first start.
 
-**Hotkeys and advanced options:** edit `Mods\NextStep\Scripts\config.lua`. Restart the game
-afterwards.
-
-- **F5 and F9:** the game uses them for quicksave and quickload, and the mod refuses to bind them.
-- **Controller button for the pop-up:** set `ToastGamepadButton`. It's off by default.
+**Hotkeys and advanced options:** edit `Mods\NextStep\Scripts\config.lua`, then restart the game.
+F5 and F9 are the game's quicksave and quickload; the mod refuses to bind them.
 
 ## Uninstall or disable
 
@@ -94,45 +101,69 @@ The mod changes nothing else and never touches your saves.
 
 ## Is it safe?
 
-- The mod is **read-only toward the game**:
-  - it reads quest, time, level and court data, and calls only "get" functions
-  - it never changes quests, time, your character or your saves
-- **What it does change:** the text the game shows. It adds a line to the tracker, extra words in
-  journal labels, and the text of a pop-up.
-- **Performance:**
-  - Light by design: no per-frame work, and journal changes are batched into one update per
-    opening.
-  - A background refresh runs every 30 s by default. You can raise it or turn it off in the
-    settings.
+- The mod is **read-only toward the game**: it reads quest, time, level and court data, calls only
+  "get" functions, and never changes quests, time, your character or your saves. It pauses the game
+  while the planner is open, the same way the pause menu does.
+- **What it does change:** what you see. It draws the planner and adds a few words to journal labels.
+- **Performance:** no per-frame work and no background timer by default. The planner is built when
+  you open it.
 
 ## Known limitations
 
+- **Pointers and spoilers are being written.** Quests without one show a short route tip instead.
+  All texts are drafted from public guides and are being checked in game.
 - **Waiting steps** ("Give Lacra a day") are flagged, but the exact time left isn't shown. The game
   keeps that timer where mods can't read it.
 - **Recommendations** use a suggested route order and simple rules, not a full strategy. Story
   choices are up to you.
-- **The route data covers the quests known to the guides.** Quests it doesn't know fall back to
-  phase and time-cost ordering.
-- **Language:** quest names in the route data are English. Recommendations work best with the game
-  in English.
+- **Language:** quests are matched in any game language, but the pointers, spoilers and route tips
+  are in English, and step-specific pointers only appear with the game in English.
+
+## Development
+
+| Folder | What |
+|---|---|
+| `NextStep/` | the mod as installed: `Scripts/main.lua` (data, dump, journal extras), `Scripts/menu.lua` (F6 planner), `Scripts/route.lua` (generated route table), `mod_settings.ini` |
+| `route/` | `route.csv` (one row per quest: order, region, warnings, tips, pointers, find texts), `steps.csv` (step-specific pointers), `SOURCES.md`, `TO_LOOK_UP.md` (rows still to verify) |
+| `tools/` | `route_to_lua.py` (route.csv + steps.csv to route.lua), `check_drafts.py` (length and format check for new pointer texts), `lua_blockcheck.py` (quick Lua structure check) |
+
+After editing `route/route.csv` or `route/steps.csv`:
+
+```
+python -I tools/route_to_lua.py route NextStep/Scripts/route.lua
+python -I tools/lua_blockcheck.py NextStep/Scripts/route.lua
+```
+
+**Quest help coverage (2.0.0):** 203 quests in the route table. 30 journal steps have a pointer and
+spoiler (`steps.csv`), 64 quests have a "where to find it" text, the rest show the route tip.
+All drafted texts carry a `check` note until verified in game. Corrections are welcome as issues
+or pull requests: please write in your own words and name your source.
 
 ## Credits
 
 - **Mod:** RaPoZaUm.
-- **Made with generative AI:** much of the code, the game research, the route research and the
-  documentation were produced with Claude, an AI assistant by Anthropic. RaPoZaUm directed the
-  design, tested every version in game and decided what shipped.
-- **Route order, missable warnings and tips:** compiled from public guides and written in our own
-  words. No guide text is copied. Thanks to:
-  - **PowerPyx:** all-quests walkthrough, side quests guide, trophy roadmap
-    (https://www.powerpyx.com)
-  - **Vandal:** best 100% route (https://vandal.elespanol.com)
-  - **DTGRE:** missable quests guide (https://www.dtgre.com)
+- **Made with generative AI:** much of the code, the game research, the route and quest-help
+  research and the documentation were produced with Claude, an AI assistant by Anthropic. RaPoZaUm
+  directed the design, tested every version in game and decided what shipped.
+- **Route order, missable warnings, tips, pointers and spoilers:** compiled from public guides and
+  written in our own words. No guide text is copied. Thanks to PowerPyx (https://www.powerpyx.com),
+  Vandal (https://vandal.elespanol.com), DTGRE (https://www.dtgre.com), and the other guide sites
+  listed in `route/SOURCES.md` in the GitHub repo.
 - **Mod Settings Menu integration** uses the API file (`dmm_api.lua`) from Dawnwalker Mod Menu's
   integration kit.
 - **UE4SS team:** for the scripting framework.
 
 ## Changelog
+
+**2.0.0:**
+- New F6 planner menu (Today, Quests, Time-sensitive, Court) with a details pane; the game pauses
+  while it is open. Replaces the Recommended Next tracker line and the pop-up.
+- Spoiler-free pointers and hidden spoilers per quest, and "where to find it" for quests you have
+  not found yet (setting: Show Unfound Quests).
+- Button labels follow your device (keyboard, Xbox, PlayStation).
+- Court page shows lords as Alive or Defeated; defeated lords' activities are greyed out.
+- Quests are matched by their internal path, so the route data works in every game language.
+- The quest file is written when the planner opens; the background refresh is off by default.
 
 **1.0.0:** first public release.
 - Recommended Next tracker line, F6 summary pop-up, journal extras, quest dump file.
