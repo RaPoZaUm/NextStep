@@ -87,7 +87,7 @@ New `hint` (spoiler-free pointer) and `spoiler` (exact steps) columns, written i
 |---|---|---|---|---|
 | 103 | A Monk and a Saint | 7 Anca + St. Tyna | Svartrau City | guides disagree on daytime access (method.gg: front door works by day; PowerPyx/allthings.how: rooftop tower only); day route = acolyte boxes, Treasury Key, chalice |
 | 86 | Midnight Reckoning | 6 Lacra + Rockfalls | Lacra | Westridge Outpost Tower location; point of no return when telling Lacra; Brencis deal / 30-day condition |
-| 101 | Stronger Than Achilles | 7 Anca + St. Tyna | St. Tyna's Grove | idol hand, Astral Communion on pillar, three Font choices and rewards (Font of Life, Ancient Greaves); Anca death risk in vampire form |
+| 101 | Stronger Than Achilles | 7 Anca + St. Tyna | St. Tyna's Grove | idol hand, Astral Communion on pillar, three Font choices and rewards (Font of Life, Ancient Greaves); Anca death risk in vampire form; step 2 (exit the ruins): final-chamber chest loot (sources disagree), what Anca loses if she drinks, inn ending |
 | 136 | Who Pulls the Strings | 9 Crake + endings | Crake | tower in southwest Silts, flying guardian, Silas's Book to Marat, Home Sweet Home door/trophy; killing Crake fails it |
 | 142 | The Blood of Dawnwalker | 9 Crake + endings | Main | ally routes, defeated lords clearing castle parts, day-30 deadline wording |
 | 39 | Ambrus's Cellars: Trouble Brewing | 3 Ambrus | Ambrus court | batch 2 draft, check steps and locations |
