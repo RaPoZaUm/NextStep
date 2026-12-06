@@ -8,7 +8,7 @@
 -- widgets on the HUD, a few labels in the journal, and (setting PauseWhileOpen) the game's pause
 -- while the F6 menu is open.
 
-local VERSION = "2.0.0-dev"
+local VERSION = "2.0.0"
 local TAG = "[NextStep] "
 local function log(s) print(TAG .. tostring(s) .. "\n") end
 

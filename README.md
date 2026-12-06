@@ -28,7 +28,7 @@ pieces, and it never changes your game.
 
 > **Download:** grab the latest zip from the [Releases](https://github.com/RaPoZaUm/NextStep/releases) page.
 > The `NextStep/` folder in this repo is the mod itself; it goes in `Dawnwalker\Binaries\Win64\ue4ss\Mods\`.
-> **Branch `2.0-dev`** holds the upcoming 2.0.0 (planner menu); `main` is the released 1.0.0.
+> **Branch `2.0-dev`** is where new work lands before a release; `main` matches the latest release.
 
 ## Requirements
 
@@ -134,7 +134,7 @@ python -I tools/route_to_lua.py route NextStep/Scripts/route.lua
 python -I tools/lua_blockcheck.py NextStep/Scripts/route.lua
 ```
 
-**Quest help coverage (2.0.0-dev):** 203 quests in the route table. 29 journal steps have a pointer and
+**Quest help coverage (2.0.0):** 203 quests in the route table. 30 journal steps have a pointer and
 spoiler (`steps.csv`), 64 quests have a "where to find it" text, the rest show the route tip.
 All drafted texts carry a `check` note until verified in game. Corrections are welcome as issues
 or pull requests: please write in your own words and name your source.
